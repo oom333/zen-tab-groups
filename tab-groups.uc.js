@@ -238,8 +238,11 @@
     tab[zsg-dragged]::before { display: none; }
     :root[zsg-dragging] .zsg-header[zsg-dragged] .zsg-clear { display: none; }
 
-    tab[zsg-collapsed]:not([selected], [multiselected]) { display: none !important; }
-    [zsg-split][zsg-collapsed]:not(:has(tab[selected], tab[multiselected])) { display: none !important; }
+    /* A folded section's tabs (not the one you're on). Zen 1.26 shows every
+       tab with "#tabbrowser-tabs .tabbrowser-tab { display: flex !important }",
+       so these start with #tabbrowser-tabs too, to win over it. */
+    #tabbrowser-tabs tab[zsg-collapsed]:not([selected], [multiselected]) { display: none !important; }
+    #tabbrowser-tabs [zsg-split][zsg-collapsed]:not(:has(tab[selected], tab[multiselected])) { display: none !important; }
 
     /* A new tab not looked at yet, and the folded header that hides one. */
     :root { --zsg-new: light-dark(#0060df, #5ce1ff); }

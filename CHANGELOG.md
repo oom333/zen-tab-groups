@@ -6,6 +6,16 @@ tells Sine an update is available.
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-11
+
+### Fixed
+
+- Sections fold again on Zen 1.26b
+  ([#13](https://github.com/oom333/zen-tab-groups/issues/13)). Zen now
+  shows every tab in the sidebar with an `!important` rule that won over
+  the one hiding a folded section's tabs, so sections stayed open. Checked
+  on Windows with Zen 1.26b.
+
 ## [1.6.0] - 2026-11-26
 
 ### Added
