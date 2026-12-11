@@ -950,6 +950,10 @@
   // Each floating section's anchor tab, by space and section name.
   const anchors = new Map();
 
+  // Zen fires TabMove synchronously for each tab we move (all of them
+  // for a split). Those moves are already part of this layout.
+  let layoutMoveTabs = null;
+
   // Lays out one space's tabs. Returns the tabs it put in a section.
   function layoutSection(container, sections, opts) {
     const spaceId = container.getAttribute("zen-workspace-id");
@@ -1067,6 +1071,7 @@
     for (const g of grouped) {
       const { el, tabs, si } = g;
       try {
+        layoutMoveTabs = tabs;
         if (floats(si)) {
           if (prev?.si === si && nextContent(prev.el) !== el) {
             gBrowser.moveTabAfter(tabs[0], prev.tabs.at(-1));
@@ -1081,6 +1086,8 @@
         }
       } catch (ex) {
         console.error("[Zen Tab Groups] move failed", ex);
+      } finally {
+        layoutMoveTabs = null;
       }
       prev = g;
       if (!floats(si)) {
@@ -2011,9 +2018,14 @@
     const tabContainer = gBrowser.tabContainer;
     // TabBrowserDiscarded / TabBrowserInserted: a tab unloaded or loaded
     // again, for the Unload button.
-    for (const type of ["TabOpen", "TabClose", "TabMove", "TabPinned", "TabUnpinned", "TabSelect", "TabGrouped", "TabUngrouped", "TabBrowserDiscarded", "TabBrowserInserted"]) {
+    for (const type of ["TabOpen", "TabClose", "TabPinned", "TabUnpinned", "TabGrouped", "TabUngrouped", "TabBrowserDiscarded", "TabBrowserInserted"]) {
       tabContainer.addEventListener(type, schedule);
     }
+    tabContainer.addEventListener("TabMove", e => {
+      if (!layoutMoveTabs?.includes(e.target)) {
+        schedule();
+      }
+    });
     window.addEventListener("ZenWorkspacesUIUpdate", schedule);
 
     // New tabs get an outline until they're selected (tabs opened in front
@@ -2021,7 +2033,11 @@
     const unmarkNew = tab => {
       if (tab.hasAttribute("zsg-new")) {
         tab.removeAttribute("zsg-new");
-        schedule(); // its folded header, if any
+        // CSS handles selection and the tab's own outline. Only a folded
+        // header needs updating. In a split it's the wrapper that's folded.
+        if (tab.closest("[zsg-collapsed]")) {
+          schedule();
+        }
       }
     };
     tabContainer.addEventListener("TabOpen", e => {
@@ -2042,13 +2058,15 @@
       }
     });
 
-    const { STATE_START, STATE_STOP, STATE_IS_DOCUMENT } = Ci.nsIWebProgressListener;
+    const { STATE_START, STATE_STOP, STATE_IS_DOCUMENT, STATE_IS_NETWORK, LOCATION_CHANGE_SAME_DOCUMENT } =
+      Ci.nsIWebProgressListener;
+    const lastPath = new WeakMap();
     gBrowser.addTabsProgressListener({
       onStateChange(browser, webProgress, request, flags) {
-        if (!webProgress?.isTopLevel || !(flags & STATE_IS_DOCUMENT)) {
+        if (!webProgress?.isTopLevel) {
           return;
         }
-        if (flags & STATE_START) {
+        if (flags & STATE_START && flags & STATE_IS_DOCUMENT) {
           let spec = null;
           try {
             spec = request.QueryInterface(Ci.nsIChannel).URI.spec;
@@ -2059,15 +2077,27 @@
             pendingURL.set(browser, spec);
             schedule();
           }
-        } else if (flags & STATE_STOP) {
-          pendingURL.delete(browser);
+        } else if (flags & STATE_STOP && flags & (STATE_IS_DOCUMENT | STATE_IS_NETWORK)) {
+          // A cancelled load or a 204 can stop at the network level without
+          // a location change. Undo any provisional grouping in that case.
+          if (pendingURL.delete(browser)) {
+            schedule();
+          }
           hookModCard(browser);
         }
       },
-      onLocationChange(browser, webProgress) {
+      onLocationChange(browser, webProgress, request, location, flags) {
         if (webProgress?.isTopLevel) {
-          pendingURL.delete(browser);
-          schedule();
+          const pending = pendingURL.delete(browser);
+          // Ignore just query and fragment changes. pushState can change the
+          // path, and a real load can redirect back from a pending section.
+          const path = location?.scheme === "http" || location?.scheme === "https"
+            ? location.spec.split(/[?#]/, 1)[0]
+            : null;
+          if (pending || !(flags & LOCATION_CHANGE_SAME_DOCUMENT) || !path || path !== lastPath.get(browser)) {
+            schedule();
+          }
+          lastPath.set(browser, path);
           hookModCard(browser);
         }
       },
